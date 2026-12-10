@@ -5,8 +5,18 @@
  * - GET /supported: List all supported payment kinds (v2-only)
  *
  * v1 is deprecated - only v2 payment kinds are returned.
- * Only advertises networks that are actually usable (have RPC URL and at least one allowed router).
- * This prevents resource servers from failing initialization due to missing facilitator support.
+ * Only advertises networks that are actually usable (have RPC URL and at least
+ * one allowed router). This prevents resource servers from failing initialization
+ * due to missing facilitator support.
+ *
+ * Semantics note:
+ *   `kinds` is the set of networks the facilitator can actually settle on
+ *   ("ready" networks). Since the facilitator only provisions accounts and
+ *   background clients for networks with a router whitelist and an RPC URL,
+ *   every advertised network is also one the facilitator will actively work
+ *   with. Networks that are known to @x402x/extensions but not configured for
+ *   settlement are intentionally omitted, so clients should treat `/supported`
+ *   as the authoritative list of networks that will be served.
  */
 
 import { Router, Request, Response } from "express";

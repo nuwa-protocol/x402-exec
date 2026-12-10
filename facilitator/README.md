@@ -229,6 +229,11 @@ The facilitator automatically detects the settlement mode based on the presence 
 - Auto-load RPC URLs from viem chain definitions (or use environment variables if provided)
 - Apply mainnet security policies (only SettlementRouter mode allowed)
 
+> **Operable networks**: the SDK list above is only the *candidate* set. A
+> network becomes operable — and is advertised by `/supported` — only after you
+> configure an allowed settlement router and an RPC URL for it. See
+> `FACILITATOR_V2_ALLOWED_ROUTERS` and the `*_RPC_URL` variables.
+
 ## Quick Start
 
 ### Prerequisites
@@ -760,6 +765,17 @@ Returns the payment kinds that the facilitator supports.
   ]
 }
 ```
+
+**Semantics**: `/supported` is authoritative. A network is listed only when the
+facilitator has an **allowed settlement router** and an **RPC URL** configured
+for it — i.e. only when it can actually settle payments there. Background
+workers (gas price updater, token price updater, account pools) are likewise
+restricted to these networks, so a facilitator never initiates RPC traffic to a
+network it does not advertise. `/verify` and `/settle` reject requests for
+networks outside this set.
+
+Clients should treat `/supported` as the source of truth and not infer
+supported networks from the SDK's built-in network list.
 
 ### POST /verify
 
