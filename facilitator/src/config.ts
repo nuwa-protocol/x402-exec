@@ -23,6 +23,7 @@ import { networkChainResolver } from "./network-chain-resolver.js";
 import { DEFAULTS } from "./defaults.js";
 import { GasEstimationConfig } from "./gas-estimation/index.js";
 import { normalizeNetwork } from "./network-id.js";
+import { resolveOperableNetworks } from "./operable-networks.js";
 
 // Load environment variables
 loadEnv();
@@ -109,6 +110,8 @@ export interface AppConfig {
   feeClaim: FeeClaimConfig;
   gasEstimation: GasEstimationConfig;
   v2: V2Config;
+  /** Networks that are actually operable (allowed routers + RPC configured) */
+  operableNetworks: string[];
 }
 
 /**
@@ -673,20 +676,29 @@ function parseV2Config(): V2Config {
 }
 
 export async function loadConfig(): Promise<AppConfig> {
+  const network = parseNetworkConfig();
+  const v2 = parseV2Config();
+  const dynamicGasPrice = await parseDynamicGasPriceConfig();
+
   return {
     cache: parseCacheConfig(),
     accountPool: parseAccountPoolConfig(),
-    network: parseNetworkConfig(),
+    network,
     server: parseServerConfig(),
     rateLimit: parseRateLimitConfig(),
     allowedSettlementRouters: parseAllowedSettlementRouters(),
     x402Config: parseX402Config(),
     evmPrivateKeys: loadEvmPrivateKeys(),
     gasCost: parseGasCostConfig(),
-    dynamicGasPrice: await parseDynamicGasPriceConfig(),
+    dynamicGasPrice,
     tokenPrice: parseTokenPriceConfig(),
     feeClaim: parseFeeClaimConfig(),
     gasEstimation: parseGasEstimationConfig(),
-    v2: parseV2Config(),
+    v2,
+    operableNetworks: resolveOperableNetworks(
+      network.evmNetworks,
+      v2.allowedRouters,
+      dynamicGasPrice.rpcUrls,
+    ),
   };
 }

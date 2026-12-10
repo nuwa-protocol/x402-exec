@@ -112,13 +112,13 @@ async function main() {
       logger.info(
         {
           strategy: config.dynamicGasPrice.strategy,
-          networks: config.network.evmNetworks,
+          networks: config.operableNetworks,
         },
         "Starting background gas price updater",
       );
 
       stopGasPriceUpdater = startGasPriceUpdater(
-        config.network.evmNetworks,
+        config.operableNetworks,
         config.gasCost,
         config.dynamicGasPrice,
       );
@@ -138,14 +138,14 @@ async function main() {
     if (config.tokenPrice.enabled) {
       logger.info(
         {
-          networks: config.network.evmNetworks,
+          networks: config.operableNetworks,
           updateInterval: config.tokenPrice.updateInterval,
         },
         "Starting background token price updater",
       );
 
       stopTokenPriceUpdater = startTokenPriceUpdater(
-        config.network.evmNetworks,
+        config.operableNetworks,
         config.gasCost.nativeTokenPrice,
         config.tokenPrice,
       );
@@ -160,10 +160,13 @@ async function main() {
       logger.info("Using static token prices (no background updater)");
     }
 
-    // Initialize account pools with custom RPC URLs
+    // Initialize account pools for operable networks only, with custom RPC URLs.
+    // Restricting the pool to operable networks prevents the facilitator from
+    // provisioning accounts (and thus holding/using balances) on networks that
+    // `/supported` does not advertise.
     const poolManager = await createPoolManager(
       config.evmPrivateKeys,
-      config.network,
+      { evmNetworks: config.operableNetworks },
       config.accountPool,
       config.dynamicGasPrice.rpcUrls, // Pass RPC URLs from dynamicGasPrice config
     );

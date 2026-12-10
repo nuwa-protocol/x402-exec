@@ -11,6 +11,7 @@ import { shutdownMiddleware, GracefulShutdown } from "./shutdown.js";
 import type { RateLimitConfig } from "./config.js";
 import { createVerifyRateLimiter, createSettleRateLimiter } from "./middleware/rate-limit.js";
 import { createTransactionRecordMiddleware } from "./middleware/transaction-record.js";
+import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 
 /**
  * Application dependencies
@@ -30,6 +31,9 @@ export interface AppDependencies {
  */
 export function createApp(deps: AppDependencies): Express {
   const app = express();
+
+  // Do not advertise the server stack in the `X-Powered-By` header
+  app.disable("x-powered-by");
 
   // Trust proxy for accurate IP detection behind reverse proxies (e.g., Railway)
   // This allows express-rate-limit to correctly identify client IPs from X-Forwarded-For header
@@ -61,6 +65,13 @@ export function createApp(deps: AppDependencies): Express {
 
   // Register all routes (rate limiters will be applied per-route)
   registerRoutes(app, deps.routesDeps, { verifyRateLimiter, settleRateLimiter });
+
+  // Unknown paths return JSON instead of Express's default HTML page
+  app.use(notFoundHandler);
+
+  // Centralized error handling: must be registered last so it catches errors
+  // raised by body parsing and routes without leaking stacks or file paths.
+  app.use(errorHandler);
 
   return app;
 }
