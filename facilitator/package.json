@@ -1,11 +1,14 @@
 {
   "name": "@x402x/facilitator",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "X402 Facilitator - Production-ready implementation for x402 payment facilitation with SettlementRouter support",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
     "x402-facilitator": "dist/index.js"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "files": [
     "dist/**/*",
