@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * x402-exec Facilitator Application Entry Point
  *
