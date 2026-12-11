@@ -160,10 +160,13 @@ describe("Security Features E2E", () => {
       const response = await request(app).post("/settle").send(invalidPayload);
 
       expect(response.status).toBeGreaterThanOrEqual(400);
-      expect(response.body.error).toBeDefined();
-      expect(response.body.message).toBeDefined();
+      // Settle answers with the settle response shape, not a bare error object.
+      expect(response.body.success).toBe(false);
+      expect(typeof response.body.errorReason).toBe("string");
       // Should not leak internal details
       expect(response.body.stack).toBeUndefined();
+      expect(response.body.message).toBeUndefined();
+      expect(JSON.stringify(response.body)).not.toMatch(/\/home\/|\/src\//);
     });
   });
 

@@ -178,7 +178,10 @@ describe("routes/settle", () => {
         });
 
         expect([400, 500]).toContain(response.status);
-        expect(response.body.error).toBeDefined();
+        // Failures use the settle response shape, not a bare error object.
+        expect(response.body.success).toBe(false);
+        expect(typeof response.body.errorReason).toBe("string");
+        expect(response.body.errorReason).not.toContain("Settlement failed");
       });
     });
 
@@ -207,6 +210,46 @@ describe("routes/settle", () => {
           });
 
         expect(response.status).toBe(400);
+      });
+
+      it("should answer every failure with the settle response shape", async () => {
+        const response = await request(app)
+          .post("/settle")
+          .send({
+            paymentPayload: { invalid: "data" },
+            paymentRequirements: { invalid: "data" },
+          });
+
+        expect(response.status).toBe(400);
+        expect(response.body.success).toBe(false);
+        expect(response.body.transaction).toBe("");
+        expect(typeof response.body.errorReason).toBe("string");
+      });
+
+      it("should not leak raw provider text when settlement rejects", async () => {
+        // A used/replayed authorization surfaces from the settlement SDK as a
+        // rejected promise whose message carries the provider text, the
+        // facilitator account address and the payment parameters.
+        const { settle } = await import("x402/facilitator");
+        vi.mocked(settle).mockRejectedValueOnce(
+          new Error(
+            "FiatTokenV2: authorization is used or canceled. " +
+              "FacilitatorAcct=0xFacilitatorAccount payer=0xPayerAddress payTo=0xPayTo",
+          ),
+        );
+
+        const response = await request(app).post("/settle").send({
+          paymentPayload: createMockPaymentPayload(),
+          paymentRequirements: createMockPaymentRequirements(),
+        });
+
+        const serialized = JSON.stringify(response.body);
+        expect(serialized).not.toContain("0xFacilitatorAccount");
+        expect(serialized).not.toContain("0xPayerAddress");
+        expect(serialized).not.toContain("authorization is used or canceled");
+        expect(serialized).not.toContain("FiatTokenV2");
+        expect(response.body.success).toBe(false);
+        expect(response.body.transaction).toBe("");
       });
     });
   });

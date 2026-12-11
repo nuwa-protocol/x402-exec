@@ -49,6 +49,126 @@ export interface SettleRouteDependencies {
 }
 
 /**
+ * Stable, client-facing settlement failure reason.
+ *
+ * `POST /settle` NEVER answers with an ad-hoc error object: every failure is
+ * reported as a normal `SettleResponse` (`success: false` + `errorReason`).
+ * The reason is drawn from this fixed vocabulary so that internal details —
+ * facilitator account addresses, payer/settlement parameters, raw viem or RPC
+ * messages, stack traces — can never reach the client.
+ */
+export type PublicSettleErrorReason =
+  | "invalid_request"
+  | "version_not_supported"
+  | "invalid_network"
+  | "invalid_settlement_router"
+  | "settlement_service_unavailable"
+  | "rate_limited"
+  | "settlement_failed";
+
+/** HTTP status that accompanies each public settle failure reason. */
+const SETTLE_ERROR_STATUS: Record<PublicSettleErrorReason, number> = {
+  invalid_request: 400,
+  version_not_supported: 400,
+  invalid_network: 400,
+  invalid_settlement_router: 400,
+  settlement_service_unavailable: 503,
+  rate_limited: 429,
+  settlement_failed: 500,
+};
+
+/**
+ * Build a `SettleResponse`-shaped failure body.
+ *
+ * Only whitelisted fields are echoed back; `network` is taken from the request
+ * body (a client-supplied value, not facilitator state) and `payer` is only
+ * included when it was already known and safe to return.
+ *
+ * @param req - The originating request, used to echo `network`
+ * @param reason - Stable public failure reason
+ * @param payer - Optional payer address already derived from the request
+ * @returns SettleResponse-compatible body with `success: false`
+ */
+function settleErrorBody(
+  req: Request,
+  reason: PublicSettleErrorReason,
+  payer?: string,
+): Record<string, unknown> {
+  const network =
+    typeof req.body?.paymentRequirements?.network === "string"
+      ? req.body.paymentRequirements.network
+      : "";
+
+  return {
+    success: false,
+    transaction: "",
+    network,
+    payer: payer ?? "",
+    errorReason: reason,
+  };
+}
+
+/**
+ * Map a thrown error onto a stable public settle failure reason.
+ *
+ * Classification only inspects the error *type* / *name* and a few structural
+ * markers. Messages are never returned to the client: some of them embed the
+ * full viem error (including the facilitator account address and the payment's
+ * settlement parameters).
+ *
+ * @param error - The error thrown while handling `/settle`
+ * @returns The public reason and HTTP status to answer with
+ */
+function classifySettleError(error: unknown): {
+  reason: PublicSettleErrorReason;
+  status: number;
+} {
+  const decide = (reason: PublicSettleErrorReason) => ({
+    reason,
+    status: SETTLE_ERROR_STATUS[reason],
+  });
+
+  if (error instanceof DuplicatePayerError) {
+    return { reason: "rate_limited", status: 429 };
+  }
+  if (error instanceof QueueOverloadError) {
+    return { reason: "settlement_service_unavailable", status: 503 };
+  }
+
+  if (!(error instanceof Error)) {
+    return decide("settlement_failed");
+  }
+
+  switch (error.name) {
+    case "ZodError":
+    case "ValidationError":
+      return decide("invalid_request");
+  }
+
+  // The message is inspected for a couple of structural markers only; it is
+  // never echoed back. Provider text (viem / RPC) can embed the facilitator
+  // account address and the payment's settlement parameters.
+  const message = error.message.toLowerCase();
+  if (message.includes("network")) {
+    return decide("invalid_network");
+  }
+  if (message.includes("version") && message.includes("not supported")) {
+    return decide("version_not_supported");
+  }
+  if (message.includes("settlement router") || message.includes("whitelist")) {
+    return decide("invalid_settlement_router");
+  }
+  if (message.includes("account pool") || message.includes("no account")) {
+    return decide("settlement_service_unavailable");
+  }
+
+  // Everything else — a replayed/used settlement authorization, provider or RPC
+  // errors, anything unexpected — is a generic settlement failure. Provider
+  // text is never mapped to a specific client-visible reason and never echoed.
+  return decide("settlement_failed");
+}
+
+/**
  * Create settle routes
  *
  * @param deps - Dependencies for settle routes
@@ -147,70 +267,12 @@ export function createSettleRoutes(
     } catch (error) {
       logger.error({ error }, "Settle error");
 
-      // Check for duplicate payer errors first
-      if (error instanceof DuplicatePayerError) {
-        res.status(429).json({
-          error: "Duplicate payer in queue",
-          message: error.message,
-          retryAfter: 10, // Suggest retry after 10 seconds
-        });
-        return;
-      }
-
-      // Check for queue overload errors
-      if (error instanceof QueueOverloadError) {
-        res.status(503).json({
-          error: "Service temporarily overloaded",
-          message: error.message,
-          retryAfter: 60, // Suggest retry after 60 seconds
-        });
-        return;
-      }
-
-      // Distinguish between validation errors and other errors
-      if (
-        error instanceof Error &&
-        (error.name === "ZodError" || error.name === "ValidationError")
-      ) {
-        // Input validation error - safe to return details
-        res.status(400).json({
-          error: "Invalid request payload",
-          message: "Request validation failed. Please check your input format.",
-        });
-      } else if (error instanceof Error) {
-        const message = error.message.toLowerCase();
-        if (message.includes("version") || message.includes("v2")) {
-          res.status(400).json({
-            error: "Version not supported",
-            message: error.message,
-          });
-        } else if (message.includes("network")) {
-          res.status(400).json({
-            error: "Invalid network",
-            message: "The specified network is not supported.",
-          });
-        } else if (message.includes("account pool") || message.includes("no account")) {
-          res.status(503).json({
-            error: "Service unavailable",
-            message: "Settlement service is temporarily unavailable. Please try again later.",
-          });
-        } else if (message.includes("settlement router") || message.includes("whitelist")) {
-          res.status(400).json({
-            error: "Invalid settlement router",
-            message: "The specified settlement router is not authorized.",
-          });
-        } else {
-          res.status(500).json({
-            error: "Settlement failed",
-            message: "Unable to complete settlement. Please try again later.",
-          });
-        }
-      } else {
-        res.status(500).json({
-          error: "Internal error",
-          message: "An unexpected error occurred. Please try again later.",
-        });
-      }
+      // Every settle failure is answered with the settle response shape
+      // (`success: false` + stable `errorReason`). Raw error text is never
+      // returned: it can embed the facilitator account address and the
+      // payment's settlement parameters.
+      const { reason, status } = classifySettleError(error);
+      res.status(status).json(settleErrorBody(req, reason));
     }
   });
 
