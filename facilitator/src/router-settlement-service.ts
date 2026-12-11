@@ -19,6 +19,45 @@ import { determineX402Version, isVersionSupported, getCanonicalNetwork } from ".
 const logger = getLogger();
 
 /**
+ * Settlement failure reasons that are defined by the protocol/service itself
+ * and are safe to return verbatim.
+ */
+const PUBLIC_SETTLE_ERROR_REASONS = new Set([
+  "FACILITATOR_FEE_EXCEEDS_VALUE",
+  "PAYMENT_VERIFICATION_FAILED",
+  "AUTHORIZATION_EXPIRED",
+  "AUTHORIZATION_NOT_YET_VALID",
+  "INVALID_SIGNATURE",
+  "INVALID_RECIPIENT",
+  "INSUFFICIENT_FUNDS",
+  "INVALID_COMMITMENT",
+  "SETTLEMENT_PREVALIDATION_FAILED",
+  "VALIDATION_FAILED",
+  "invalid_transaction_state",
+  "invalid_payment_requirements",
+  "unexpected_settle_error",
+  "settlement_failed",
+]);
+
+/**
+ * Sanitize an `errorReason` coming from the settlement SDK.
+ *
+ * The SDK spreads the raw provider message (viem / RPC) into `errorReason`,
+ * which can contain the facilitator's own account address and the payment's
+ * settlement parameters. Only the service's own reason codes are passed
+ * through; anything else becomes a generic `settlement_failed`.
+ *
+ * @param errorReason - Raw reason returned by the settlement SDK
+ * @returns A public-safe settlement failure reason
+ */
+export function sanitizeSettleErrorReason(errorReason: unknown): string {
+  if (typeof errorReason === "string" && PUBLIC_SETTLE_ERROR_REASONS.has(errorReason)) {
+    return errorReason;
+  }
+  return "settlement_failed";
+}
+
+/**
  * Configuration for Router Settlement Service
  * v2-only - v1 has been deprecated
  */
@@ -224,7 +263,6 @@ export class RouterSettlementService {
     }
   }
 
-
   /**
    * V2 verification implementation
    * Uses direct validation without creating a separate facilitator instance
@@ -256,7 +294,6 @@ export class RouterSettlementService {
       payer: result.payer,
     };
   }
-
 
   /**
    * V2 settlement implementation
@@ -338,11 +375,13 @@ export class RouterSettlementService {
         transaction: result.transaction,
         network: result.network as any,
         payer: result.payer,
-        errorReason: result.errorReason as any,
+        // Never surface raw SDK/provider text to the client.
+        errorReason: result.success
+          ? undefined
+          : (sanitizeSettleErrorReason(result.errorReason) as any),
       } as SettleResponse;
     }, payerAddress);
   }
-
 }
 
 /**

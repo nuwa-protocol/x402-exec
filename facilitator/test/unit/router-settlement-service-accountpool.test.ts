@@ -221,6 +221,82 @@ describe("V2 AccountPool Integration", () => {
       );
     });
 
+    it("should sanitize provider error text returned by the settlement SDK", async () => {
+      mockExecuteSettlementWithWalletClient.mockResolvedValueOnce({
+        success: false,
+        transaction: "",
+        network: "eip155:84532",
+        payer: "0xpayer",
+        // The SDK spreads the raw provider message into `errorReason`.
+        errorReason:
+          "FiatTokenV2: authorization is used or canceled. " +
+          "FacilitatorAcct=0xFacilitatorAccount payer=0xpayer payTo=0xpayto",
+      } as any);
+
+      const result = await service.settle({
+        paymentPayload: {
+          scheme: "exact",
+          payer: "0xpayer",
+          nonce: "0xnonce",
+          signature: "0xsig",
+        } as any,
+        paymentRequirements: {
+          network: "eip155:84532",
+          asset: "0xtoken",
+          payTo: "0xpayto",
+          maxAmountRequired: "1000000",
+          extra: {
+            settlementRouter: "0xrouter",
+            salt: "0xsalt",
+            facilitatorFee: "0",
+            hook: "0x0000000000000000000000000000000000000000",
+            hookData: "0x",
+          },
+        } as any,
+        x402Version: 2,
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.errorReason).toBe("settlement_failed");
+      expect(JSON.stringify(result)).not.toContain("0xFacilitatorAccount");
+      expect(JSON.stringify(result)).not.toContain("authorization is used or canceled");
+    });
+
+    it("should pass through public reason codes unchanged", async () => {
+      mockExecuteSettlementWithWalletClient.mockResolvedValueOnce({
+        success: false,
+        transaction: "",
+        network: "eip155:84532",
+        payer: "0xpayer",
+        errorReason: "INSUFFICIENT_FUNDS",
+      } as any);
+
+      const result = await service.settle({
+        paymentPayload: {
+          scheme: "exact",
+          payer: "0xpayer",
+          nonce: "0xnonce",
+          signature: "0xsig",
+        } as any,
+        paymentRequirements: {
+          network: "eip155:84532",
+          asset: "0xtoken",
+          payTo: "0xpayto",
+          maxAmountRequired: "1000000",
+          extra: {
+            settlementRouter: "0xrouter",
+            salt: "0xsalt",
+            facilitatorFee: "0",
+            hook: "0x0000000000000000000000000000000000000000",
+            hookData: "0x",
+          },
+        } as any,
+        x402Version: 2,
+      });
+
+      expect(result.errorReason).toBe("INSUFFICIENT_FUNDS");
+    });
+
     it("should use different accounts for parallel V2 settlements", async () => {
       const createPaymentData = (payerSuffix: string) => ({
         paymentPayload: {

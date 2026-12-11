@@ -824,6 +824,26 @@ Settles an x402 payment. Automatically detects and routes between standard and S
 }
 ```
 
+**Failures always use the same shape.** A rejected settlement is never answered with an
+ad-hoc `{ error, message }` object. It returns the response above with `success: false`,
+`transaction: ""`, and a stable `errorReason` from this fixed vocabulary:
+
+| `errorReason`                    | HTTP | Meaning                                       |
+| -------------------------------- | ---- | --------------------------------------------- |
+| `invalid_request`                | 400  | Request body failed validation                |
+| `version_not_supported`          | 400  | `x402Version` is not supported                |
+| `invalid_network`                | 400  | Network is not advertised / not operable      |
+| `invalid_settlement_router`      | 400  | Settlement router is not whitelisted          |
+| `rate_limited`                   | 429  | Duplicate payer in queue (see `Retry-After`)  |
+| `settlement_service_unavailable` | 503  | No account pool / temporarily overloaded      |
+| `settlement_failed`              | 500  | Settlement was attempted but did not complete |
+
+Raw provider text (viem / RPC messages, revert reasons, facilitator account addresses,
+settlement parameters) is logged server-side but never returned to the client. In
+particular, replaying a payment that was already settled is reported as
+`errorReason: "settlement_failed"` rather than exposing the underlying
+`authorization is used or canceled` message.
+
 **Security Validations:**
 
 - Hook whitelist check (if SettlementRouter mode)
