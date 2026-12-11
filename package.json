@@ -23,7 +23,8 @@
 		"clean:build": "pnpm -r exec rm -rf dist",
 		"format": "pnpm --filter='./typescript/packages/**' run format",
 		"format:check": "pnpm --filter='./typescript/packages/**' run format:check",
-		"generate:networks": "pnpm --filter '@x402x/extensions' generate-networks-json"
+		"generate:networks": "pnpm --filter '@x402x/extensions' generate-networks-json",
+		"publish:facilitator": "./scripts/publish-facilitator.sh"
 	},
 	"devDependencies": {
 		"prettier": "3.5.2",
