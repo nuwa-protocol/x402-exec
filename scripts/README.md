@@ -4,6 +4,39 @@ This directory contains scripts for publishing x402x SDK packages and testing in
 
 ## Publishing Scripts
 
+### Facilitator Publishing Script (`publish-facilitator.sh`)
+
+Publishes `@x402x/facilitator` to npm. **Always use this instead of `npm publish`
+inside `facilitator/`.**
+
+Why: `facilitator/package.json` depends on sibling workspace packages with
+`workspace:*` specs. `npm publish` ships that manifest verbatim, so consumers
+get `EUNSUPPORTEDPROTOCOL: Unsupported URL Type "workspace:"` on install. Only
+pnpm rewrites `workspace:*` into the resolved version. `@x402x/facilitator@1.0.1`
+was published with `npm publish` and is therefore uninstallable; always publish
+through pnpm.
+
+```bash
+# Publish under the `latest` tag
+pnpm publish:facilitator
+
+# Publish under a specific dist-tag
+./scripts/publish-facilitator.sh beta
+
+# Verify the tarball without publishing
+./scripts/publish-facilitator.sh latest --dry-run
+```
+
+The script packs with `pnpm pack` and refuses to publish unless the tarball:
+
+- contains no `workspace:` specifiers in `package.json`
+- has a version matching the source manifest
+- ships a `bin` entry that exists and starts with a `#!` shebang
+- depends only on internal packages that are already published to the registry
+
+Prerequisite: `@x402x/extensions` and `@x402x/facilitator-sdk` must be released
+first (use `publish-packages.sh` for those).
+
 ### Batch Publishing Script (`publish-packages.sh`)
 
 A script to publish all TypeScript packages to npm at once.
